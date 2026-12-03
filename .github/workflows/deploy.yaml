@@ -9,10 +9,10 @@ jobs:
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
-      - run: cp ~/bots/<bot-name>/.env .env
+      - run: cp ~/bots/.tmp/.env .env
       - run: |
           export NVM_DIR="$HOME/.nvm"
           [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
           npm ci --omit=dev
-          pm2 restart <bot-name> || pm2 start index.js --name <bot-name>
+          pm2 restart .tmp || pm2 start index.js --name .tmp
           pm2 save
