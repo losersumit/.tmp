@@ -10,6 +10,42 @@ const {
 } = require('../features/vtcSync');
 const { commands } = require('../commands');
 
+async function ensureUserRoleForMembers(client) {
+  const userRoleId = require('../config/roles').SNOW_USER;
+  if (!userRoleId) {
+    console.warn('[AutoRole] SNOW_USER role is not configured; skipping startup role check.');
+    return;
+  }
+
+  for (const guild of client.guilds.cache.values()) {
+    try {
+      const role = await guild.roles.fetch(userRoleId).catch(() => null);
+      if (!role) {
+        console.warn(`[AutoRole] SNOW_USER role (${userRoleId}) was not found in ${guild.name}; skipping.`);
+        continue;
+      }
+
+      const members = await guild.members.fetch();
+      const membersNeedingRole = members.filter(member =>
+        !member.user.bot && !member.roles.cache.has(userRoleId)
+      );
+
+      for (const member of membersNeedingRole.values()) {
+        try {
+          await member.roles.add(role);
+          console.log(`[AutoRole] Assigned SNOW_USER to ${member.user.tag} (${member.id}).`);
+        } catch (error) {
+          console.error(`[AutoRole] Failed to assign SNOW_USER to ${member.user.tag} (${member.id}):`, error.message);
+        }
+      }
+
+      console.log(`[AutoRole] Startup check complete for ${guild.name}: ${membersNeedingRole.size} member(s) assigned SNOW_USER.`);
+    } catch (error) {
+      console.error(`[AutoRole] Failed startup role check for ${guild.name}:`, error);
+    }
+  }
+}
+
 module.exports = {
   name: Events.ClientReady,
   once: true,
@@ -19,6 +55,9 @@ module.exports = {
 
     // Update all roles and channels on restart
     await syncServerConfig(client);
+
+    // Ensure every existing human member has the configured User role.
+    await ensureUserRoleForMembers(client);
 
     // Verify all approved guild roles exist and create any missing ones above VTC Drivers
     await ensureAllApprovedGuildRolesExist(client);
