@@ -75,18 +75,20 @@ async function alertPartners(client, isDown) {
     const channel = await client.channels.fetch(alertChannelId).catch(() => null);
     if (!channel) return;
 
-    const partnerPing = roles.PARTNER ? `<@&${roles.PARTNER}>` : '@Partner';
+    const ownerPing = `<@${OWNER_ID}>`;
+
     if (isDown) {
-      await channel.send(
-        `${partnerPing} 🚨 **UVS System Alert:** UVS has not responded to the 5-minute heartbeat check and appears to be **DOWN**. Please investigate.`
-      );
+      await channel.send({
+        content: `${ownerPing} 🚨 **UVS System Alert:** UVS has not responded to the 5-minute heartbeat check and appears to be **DOWN**. Please investigate.`,
+        allowedMentions: { users: [OWNER_ID] }
+      });
     } else {
       await channel.send(
         `✅ **UVS System Recovered:** UVS is back **online** and responding to heartbeats normally.`
       );
     }
   } catch (err) {
-    console.error('[UVS Monitor] Failed to send partner alert:', err.message);
+    console.error('[UVS Monitor] Failed to send owner alert:', err.message);
   }
 }
 
