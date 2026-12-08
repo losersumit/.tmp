@@ -2,7 +2,6 @@ const { Events, REST, Routes } = require('discord.js');
 const config = require('../config');
 const { syncServerConfig } = require('../utils/configSync');
 const { scheduleRagHourlySummaries } = require('../features/ragChat');
-const { startUvsMonitor } = require('../features/uvsMonitor');
 const {
   ensureAllApprovedGuildRolesExist,
   listenToApprovedGuilds,
@@ -13,20 +12,23 @@ const { commands } = require('../commands');
 
 async function ensureUserRoleForMembers(client) {
   const userRoleId = require('../config/roles').SNOW_USER;
-  if (!userRoleId) {
-    console.warn('[AutoRole] SNOW_USER role is not configured; skipping startup role check.');
-    return;
-  }
+  let primaryGuildMembers = null;
 
   for (const guild of client.guilds.cache.values()) {
     try {
+      const members = await guild.members.fetch();
+      if (guild.id === (config.channels?.GUILD_ID || '1558597413357363263')) {
+        primaryGuildMembers = members;
+      }
+
+      if (!userRoleId) continue;
+
       const role = await guild.roles.fetch(userRoleId).catch(() => null);
       if (!role) {
-        console.warn(`[AutoRole] SNOW_USER role (${userRoleId}) was not found in ${guild.name}; skipping.`);
+        console.warn(`[AutoRole] SNOW_USER role (${userRoleId}) was not found in ${guild.name}; skipping role assignment.`);
         continue;
       }
 
-      const members = await guild.members.fetch();
       const membersNeedingRole = members.filter(member =>
         !member.user.bot && !member.roles.cache.has(userRoleId)
       );
@@ -45,6 +47,11 @@ async function ensureUserRoleForMembers(client) {
       console.error(`[AutoRole] Failed startup role check for ${guild.name}:`, error);
     }
   }
+
+  if (!userRoleId) {
+    console.warn('[AutoRole] SNOW_USER role is not configured; skipping startup role check.');
+  }
+  return primaryGuildMembers;
 }
 
 module.exports = {
@@ -58,13 +65,17 @@ module.exports = {
     await syncServerConfig(client);
 
     // Ensure every existing human member has the configured User role.
-    await ensureUserRoleForMembers(client);
+    const primaryGuildMembers = await ensureUserRoleForMembers(client);
 
     // Verify all approved guild roles exist and create any missing ones above VTC Drivers
     await ensureAllApprovedGuildRolesExist(client);
 
     // Refresh VTC roles and name tags for existing members on every restart.
-    await syncAllMembersVtcStatus(client);
+    if (primaryGuildMembers) {
+      await syncAllMembersVtcStatus(client, primaryGuildMembers);
+    } else {
+      console.warn('[VTCSync] Startup member sync skipped because the primary guild member list was unavailable.');
+    }
 
     // Start Realtime listener for newly added approved guilds
     listenToApprovedGuilds(client);
@@ -97,7 +108,5 @@ module.exports = {
     // Schedule hourly RAG summaries for chat context
     scheduleRagHourlySummaries(client);
 
-    // Start 5-minute UVS heartbeat monitor
-    startUvsMonitor(client);
   }
 };

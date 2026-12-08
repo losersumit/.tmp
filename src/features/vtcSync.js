@@ -178,7 +178,7 @@ async function processMemberVtcStatus(member, cachedData = {}) {
  *
  * @param {import('discord.js').Client} client
  */
-async function syncAllMembersVtcStatus(client) {
+async function syncAllMembersVtcStatus(client, fetchedMembers = null) {
   const guild = getPrimaryGuild(client);
   if (!guild) {
     console.warn('[VTCSync] Primary guild not found for all-members sync.');
@@ -189,7 +189,7 @@ async function syncAllMembersVtcStatus(client) {
 
   try {
     // 1. Fetch all guild members
-    const members = await guild.members.fetch();
+    const members = fetchedMembers || await guild.members.fetch();
     console.log(`[VTCSync] Fetched ${members.size} members.`);
 
     // 2. Fetch all approved guilds
