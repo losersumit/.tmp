@@ -6,6 +6,7 @@ const { startUvsMonitor } = require('../features/uvsMonitor');
 const {
   ensureAllApprovedGuildRolesExist,
   listenToApprovedGuilds,
+  syncAllMembersVtcStatus,
   scheduleDailyVtcSync
 } = require('../features/vtcSync');
 const { commands } = require('../commands');
@@ -61,6 +62,9 @@ module.exports = {
 
     // Verify all approved guild roles exist and create any missing ones above VTC Drivers
     await ensureAllApprovedGuildRolesExist(client);
+
+    // Refresh VTC roles and name tags for existing members on every restart.
+    await syncAllMembersVtcStatus(client);
 
     // Start Realtime listener for newly added approved guilds
     listenToApprovedGuilds(client);
