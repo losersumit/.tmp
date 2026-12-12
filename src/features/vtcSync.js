@@ -73,7 +73,11 @@ async function processMemberVtcStatus(member, cachedData = {}) {
     }
 
     if (!player || !player.guild_id) {
-      // User is not registered in any VTC guild
+      // User is not registered in any VTC guild — remove VTC_DRIVERS if present
+      const vtcDriversRoleId = config.roles?.VTC_DRIVERS || '1563970910200008806';
+      if (vtcDriversRoleId && member.roles.cache.has(vtcDriversRoleId)) {
+        await member.roles.remove(vtcDriversRoleId).catch(() => {});
+      }
       return result;
     }
 
@@ -118,8 +122,22 @@ async function processMemberVtcStatus(member, cachedData = {}) {
       }
     }
 
-    // 2. Assign the specific VTC role from approved_guilds and roles.js
+    // 2. Assign the specific VTC role from approved_guilds and roles.js, and remove old VTC roles
     const vtcRoleId = findVtcRoleId(member.guild, approvedGuild.guild_name);
+    if (approvedGuildsMap) {
+      for (const [, g] of approvedGuildsMap) {
+        const otherRoleId = findVtcRoleId(member.guild, g.guild_name);
+        if (otherRoleId && otherRoleId !== vtcRoleId && member.roles.cache.has(otherRoleId)) {
+          try {
+            await member.roles.remove(otherRoleId);
+            console.log(`[VTCSync] Removed old VTC role "${g.guild_name}" (${otherRoleId}) from ${member.user.tag}.`);
+          } catch (err) {
+            console.error(`[VTCSync] Failed to remove old VTC role "${g.guild_name}" from ${member.user.tag}:`, err.message);
+          }
+        }
+      }
+    }
+
     if (vtcRoleId && !member.roles.cache.has(vtcRoleId)) {
       try {
         await member.roles.add(vtcRoleId);
@@ -130,27 +148,29 @@ async function processMemberVtcStatus(member, cachedData = {}) {
       }
     }
 
-    // 3. Add guild tag as it is before their name
+    // 3. Add guild tag before their name and clean up any duplicate/old tags
     const guildTag = approvedGuild.guild_tag || player.guild_tag;
     if (guildTag) {
       const currentDisplayName = member.displayName || member.user.username;
 
-      // If user's name already starts with the exact guild tag, skip changing
-      if (!currentDisplayName.startsWith(guildTag)) {
-        // Strip other old approved tags if present
-        let cleanBase = currentDisplayName;
-        if (cachedData.allTags && Array.isArray(cachedData.allTags)) {
-          for (const oldTag of cachedData.allTags) {
-            if (oldTag && cleanBase.startsWith(oldTag)) {
-              cleanBase = cleanBase.slice(oldTag.length).trim();
-              break;
-            }
+      // Strip current tag, any other approved tags, and any legacy [TAG] prefix to prevent double tags
+      let cleanBase = currentDisplayName;
+      if (cleanBase.startsWith(guildTag)) {
+        cleanBase = cleanBase.slice(guildTag.length).trim();
+      }
+      if (cachedData.allTags && Array.isArray(cachedData.allTags)) {
+        for (const oldTag of cachedData.allTags) {
+          if (oldTag && cleanBase.startsWith(oldTag)) {
+            cleanBase = cleanBase.slice(oldTag.length).trim();
           }
         }
-        cleanBase = cleanBase.replace(/^[|\-:\s]+/, '').trim() || member.user.username;
+      }
+      // Strip legacy bracketed tags like [BT] or (BT) left over before fancy tags were introduced
+      cleanBase = cleanBase.replace(/^\[[^\]]{1,12}\]\s*/g, '').replace(/^[|\-:\s]+/, '').trim() || member.user.username;
 
-        const newNickname = `${guildTag} ${cleanBase}`.slice(0, 32);
+      const newNickname = `${guildTag} ${cleanBase}`.slice(0, 32);
 
+      if (newNickname !== currentDisplayName) {
         // Only attempt to change nickname if bot has permissions and user is manageable
         if (member.manageable && member.id !== member.guild.ownerId) {
           try {
@@ -404,6 +424,71 @@ function listenToApprovedGuilds(client) {
 }
 
 /**
+ * Listens to Realtime UPDATE events on the players table to detect guild changes
+ * and immediately update the player's Discord nickname and VTC roles.
+ *
+ * @param {import('discord.js').Client} client
+ */
+function listenToPlayerGuildChanges(client) {
+  console.log('[VTCSync] Starting Realtime listener on "players" table for guild changes...');
+
+  const channel = uvsSupabase
+    .channel('players-guild-change-listener')
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'players' },
+      async (payload) => {
+        try {
+          const newRow = payload.new;
+          const oldRow = payload.old || {};
+          if (!newRow || !newRow.discord_id) return;
+
+          // If oldRow includes guild_id/guild_tag and neither changed, skip
+          if (
+            'guild_id' in oldRow &&
+            oldRow.guild_id === newRow.guild_id &&
+            oldRow.guild_tag === newRow.guild_tag
+          ) {
+            return;
+          }
+
+          console.log(`[VTCSync] Realtime guild change detected for player ${newRow.discord_id} (guild_id: ${newRow.guild_id}).`);
+
+          const guild = getPrimaryGuild(client);
+          if (!guild) return;
+
+          const member = await guild.members.fetch(newRow.discord_id).catch(() => null);
+          if (!member) return;
+
+          const { data: approvedGuilds } = await uvsSupabase
+            .from('approved_guilds')
+            .select('guild_id, guild_name, guild_tag, is_suspended, embed_color');
+
+          const approvedGuildsMap = new Map();
+          const allTags = [];
+          for (const g of approvedGuilds || []) {
+            approvedGuildsMap.set(g.guild_id, g);
+            if (g.guild_tag) allTags.push(g.guild_tag);
+          }
+
+          await processMemberVtcStatus(member, { approvedGuildsMap, allTags });
+        } catch (err) {
+          console.error('[VTCSync] Error handling Realtime player guild change:', err);
+        }
+      }
+    )
+    .subscribe((status, err) => {
+      if (err) {
+        console.error('[VTCSync] Players Realtime subscription error:', err);
+      } else {
+        console.log(`[VTCSync] Players Realtime subscription status: ${status}`);
+      }
+    });
+
+  return channel;
+}
+
+/**
  * Schedules daily execution of syncAllMembersVtcStatus at 12:00:00 AM GMT (UTC+0).
  *
  * @param {import('discord.js').Client} client
@@ -443,5 +528,6 @@ module.exports = {
   createRoleForApprovedGuild,
   ensureAllApprovedGuildRolesExist,
   listenToApprovedGuilds,
+  listenToPlayerGuildChanges,
   scheduleDailyVtcSync
 };

@@ -164,10 +164,11 @@ module.exports = {
       channels.CATEGORIES?.VTCS || '1560352413146284052',
     ],
 
-    // Channels restricted to images only (text messages without images are deleted)
+    // Channels restricted to media only (text-only messages without media are deleted)
     imageOnlyChannels: [
+      channels.TEXT.SHOWCASE,
       channels.TEXT.FLEET_SHOWCASE,
-    ],
+    ].filter(Boolean),
 
     // Roles that bypass moderation entirely — empty means everyone is moderated
     ignoredRoles: [],

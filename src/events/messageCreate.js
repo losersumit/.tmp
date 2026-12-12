@@ -15,23 +15,27 @@ module.exports = {
   async execute(message, client) {
     if (message.author.bot) return;
 
-    // ── Image-Only Channel Enforcement ─────────────────────────────────────────
-    // Channels like FLEET_SHOWCASE only allow images/attachments. Plain text is deleted.
+    // ── Media-Only Channel Enforcement ─────────────────────────────────────────
+    // Channels like SHOWCASE only allow media (images/GIFs/videos). Plain text is deleted.
     const isImageOnlyChannel = Array.isArray(imageOnlyChannels) && imageOnlyChannels.includes(message.channel.id);
     if (isImageOnlyChannel) {
-      const hasImageAttachment = message.attachments.some(a => {
+      const hasMediaAttachment = message.attachments.some(a => {
         const type = a.contentType || '';
-        return type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(a.url);
+        return (
+          type.startsWith('image/') ||
+          type.startsWith('video/') ||
+          /\.(png|jpe?g|webp|gif|mp4|webm|mov|mkv)$/i.test(a.url)
+        );
       });
 
-      const mediaUrlRegex = /https?:\/\/(?:www\.)?(?:tenor\.com\/view\/[^\s]+|media\.tenor\.com\/[^\s]+|giphy\.com\/gifs\/[^\s]+|media\.giphy\.com\/[^\s]+|i\.giphy\.com\/[^\s]+|[^\s]+\.(?:gif|png|jpe?g|webp))(?:\?[^\s]*)?/i;
+      const mediaUrlRegex = /https?:\/\/(?:www\.)?(?:tenor\.com\/view\/[^\s]+|media\.tenor\.com\/[^\s]+|giphy\.com\/gifs\/[^\s]+|media\.giphy\.com\/[^\s]+|i\.giphy\.com\/[^\s]+|[^\s]+\.(?:gif|png|jpe?g|webp|mp4|webm|mov))(?:\?[^\s]*)?/i;
       const hasMediaUrl = mediaUrlRegex.test(message.content || '');
 
-      if (!hasImageAttachment && !hasMediaUrl) {
+      if (!hasMediaAttachment && !hasMediaUrl) {
         await message.delete().catch(() => {});
         try {
           const warningMsg = await message.channel.send(
-            `⚠️ ${message.author}, this channel is reserved for **images only**. Text-only messages are not allowed.`
+            `⚠️ ${message.author}, this channel is reserved for **media only** (images, GIFs, and videos). Text-only messages are not allowed.`
           );
           setTimeout(() => warningMsg.delete().catch(() => {}), appearance?.channelNotificationTimeout || 5000);
         } catch {}

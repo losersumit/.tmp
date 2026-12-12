@@ -5,6 +5,7 @@ const { scheduleRagHourlySummaries } = require('../features/ragChat');
 const {
   ensureAllApprovedGuildRolesExist,
   listenToApprovedGuilds,
+  listenToPlayerGuildChanges,
   syncAllMembersVtcStatus,
   scheduleDailyVtcSync
 } = require('../features/vtcSync');
@@ -79,6 +80,9 @@ module.exports = {
 
     // Start Realtime listener for newly added approved guilds
     listenToApprovedGuilds(client);
+
+    // Start Realtime listener for player guild changes
+    listenToPlayerGuildChanges(client);
 
     // Schedule daily 12:00 AM GMT member VTC sync
     scheduleDailyVtcSync(client);
