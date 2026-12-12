@@ -43,7 +43,17 @@ client.on(guildMemberAddEvent.name, (member) => guildMemberAddEvent.execute(memb
 
 client.on('error', (error) => console.error('Discord client error:', error));
 
-client.login(config.discord.token).catch((error) => {
+const { createClient } = require('@supabase/supabase-js');
+const { startWithDeploymentLock } = require('./src/deploymentController');
+
+const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
+
+startWithDeploymentLock({
+  botName: 'tmp',
+  supabase,
+  client,
+  token: config.discord.token,
+}).catch((error) => {
   console.error('Discord login failed:', error);
   process.exitCode = 1;
 });
