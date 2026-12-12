@@ -9,10 +9,17 @@ jobs:
     runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
-      - run: cp ~/bots/.tmp/.env .env
-      - run: |
+
+      - name: Sync to /home/nigga/.tmp
+        run: |
+          rsync -a --delete --exclude '.env' --exclude 'node_modules' ./ ~/.tmp/
+          cp ~/bots/.tmp/.env ~/.tmp/.env
+
+      - name: Install & Restart PM2
+        run: |
           export NVM_DIR="$HOME/.nvm"
           [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
+          cd ~/.tmp
           npm ci --omit=dev
           pm2 restart .tmp || pm2 start index.js --name .tmp
           pm2 save
