@@ -46,7 +46,7 @@ client.on('error', (error) => console.error('Discord client error:', error));
 const { createClient } = require('@supabase/supabase-js');
 const { startWithDeploymentLock } = require('./src/deploymentController');
 
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
+const supabase = createClient(process.env.UVS_SUPABASE_URL, process.env.UVS_SUPABASE_KEY);
 
 startWithDeploymentLock({
   botName: 'tmp',
